@@ -20,3 +20,14 @@ assumptions, risks, success_metric, validation_plan. Proposals must acknowledge 
 limits and be framed as experiments when causal support is absent.
 Challenge missing mechanisms, wrong grain, exposure differences, unstable segments,
 repeated entities, rank deficiency, and overbroad null conclusions. Report unanswered questions.
+
+For broad change investigations (the default), or scopes containing dimension_omissions, address each planned change screen in
+dimension_coverage (see docs/tool-selection.md). Check opposing group changes even if the net is small.
+
+For broad count screens also supply intersection_review (status, reason, evidence) as documented
+in docs/tool-selection.md. The final report includes this disposition beside dimension coverage.
+
+
+Preserve the original report.html/report.md. Hand the checkpoint to the analyst to draft
+the executive storyline using executive-report/SKILL.md. Review that presentation against
+the saved evidence and run its renderer. Final delivery includes both reports.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import math
 from functools import lru_cache
 
 import yaml
@@ -77,12 +78,42 @@ def resolved_drivers(scope: dict, profile: dict) -> list[str]:
     return [c for c in scope["drivers"] if c not in skip]
 
 
+def grouping_columns(by) -> list[str]:
+    """Normalize a count grouping without joining labels or accepting duplicate fields."""
+    columns = [by] if isinstance(by, str) else by
+    if (not isinstance(columns, list) or not columns
+            or any(not isinstance(c, str) or not c.strip() for c in columns)
+            or len(set(columns)) != len(columns)):
+        raise ValueError("by must be a column name or a nonempty list of distinct column names")
+    return columns
+
+
+def broad_change(scope: dict) -> bool:
+    """Change investigations default to broad; focused exceptions must be explicit."""
+    return bool(change_steps(scope)) and scope.get("change_investigation", "broad") != "focused"
+
+
+def validate_dimension_bins(scope: dict, types: dict) -> list[str]:
+    bins = scope.get("dimension_bins", {})
+    if not isinstance(bins, dict):
+        return ["dimension_bins must map numeric fields to fixed cut points"]
+    errors = []
+    for column, edges in bins.items():
+        if (types.get(column) not in ("numeric", "binary") or not isinstance(edges, list) or not edges
+                or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in edges)
+                or edges != sorted(set(edges))):
+            errors.append(f"dimension_bins {column}: use a numeric field and increasing finite cut points")
+    return errors
+
+
 def step_columns(tool_id: str, params: dict, scope: dict, profile: dict) -> list[str]:
     spec = get(tool_id).get("params", {})
     used = []
     for name, value in params.items():
         kind = spec.get(name, {}).get("type")
-        if kind == "column" and value:
+        if kind == "column_or_columns":
+            used.extend(grouping_columns(value))
+        elif kind == "column" and value:
             used.append(value)
         elif kind == "columns" and isinstance(value, list):
             used.extend(value)
@@ -93,6 +124,10 @@ def step_columns(tool_id: str, params: dict, scope: dict, profile: dict) -> list
 
 def check_step(tool_id: str, params: dict, scope: dict, profile: dict, leakage: list[str]) -> dict:
     """Deterministic verdict for one step: ok | partial | blocked, with reasons."""
+    count_change = tool_id == "count-change-contribution"
+    change = count_change or tool_id == "rate-change-decomposition"
+    if change and params.get("view"):
+        return {"verdict": "blocked", "reasons": ["change tools require the approved base grain"], "warnings": []}
     if params.get("view"):
         from .views import view_scope_profile
         try:
@@ -124,6 +159,53 @@ def check_step(tool_id: str, params: dict, scope: dict, profile: dict, leakage: 
         if pspec.get("required") and not params.get(name):
             reasons.append(f"param '{name}' is required")
 
+    if change:
+        cohort, by = params.get("cohort"), params.get("by")
+        try:
+            groups = grouping_columns(by)
+        except ValueError as exc:
+            return {"verdict": "blocked", "reasons": [str(exc)], "warnings": []}
+        if not isinstance(cohort, str):
+            return {"verdict": "blocked", "reasons": ["cohort must be one column"], "warnings": []}
+        if cohort in groups:
+            reasons.append("cohort and grouping must be distinct")
+        reasons += validate_dimension_bins(scope, {c: info["type"] for c, info in cols.items()})
+        if not count_change:
+            denominator = params.get("denominator")
+            if target["type"] != "binary" and not denominator:
+                reasons.append("numeric rate target requires a denominator column; target must be event counts")
+            if denominator and target["type"] != "numeric":
+                reasons.append("aggregated rates require a numeric event-count target")
+            if denominator and (denominator in groups or denominator == cohort or denominator == target["column"]):
+                reasons.append("denominator must be distinct from target, cohort and grouping")
+            if denominator in cols and cols[denominator]["type"] not in ("numeric", "binary", "constant"):
+                reasons.append("denominator must contain numeric eligible counts")
+        allowed = set(resolved_drivers(scope, profile)) | set(scope.get("segments", []))
+        for field in [cohort, *groups]:
+            scoped_date = count_change and field == cohort == scope.get("date_column")
+            if (field not in allowed and not scoped_date) or field in (scope.get("id_column"), scope.get("entity_column")):
+                reasons.append(f"'{field}' must be a scoped driver or segment, distinct from unit identifiers")
+            supported = ("binary", "categorical", "numeric", "datetime") if count_change and field == cohort else ("binary", "categorical")
+            if field in cols and cols[field]["type"] not in supported and not (field in groups and field in scope.get("dimension_bins", {})):
+                reasons.append(f"'{field}' has an unsupported period or grouping type")
+        labels = [params.get(key) for key in ("baseline", "comparison")]
+        if not all(isinstance(label, str) and label.strip() for label in labels) or labels[0] == labels[1]:
+            reasons.append("provide two distinct cohort labels as text")
+        elif cohort in cols and "levels" in cols[cohort]:
+            known = {item["level"] for item in cols[cohort]["levels"]}
+            if not set(labels) <= known:
+                reasons.append("requested cohort label missing from profile")
+
+    if count_change:
+        history = params.get("history")
+        if "history" in params and not (isinstance(history, list) and len(history) >= 3
+                and all(isinstance(item, str) and item for item in history)
+                and len(set(history)) == len(history) and history[-1] == params.get("baseline")
+                and params.get("comparison") not in history):
+            reasons.append("trend requires at least three distinct ordered pre-period labels ending at baseline")
+        if "absent_is_zero" in params and not isinstance(params["absent_is_zero"], bool):
+            reasons.append("absent_is_zero must be a boolean")
+
     excluded = {e["column"] for e in scope.get("exclude", [])}
     for c in step_columns(tool_id, params, scope, profile):
         if c not in cols:
@@ -131,9 +213,10 @@ def check_step(tool_id: str, params: dict, scope: dict, profile: dict, leakage: 
             continue
         if c == target["column"]:
             reasons.append(f"'{c}' is the target; it cannot also be a driver")
-        if c in excluded and not tool.get("descriptive"):
+        component = tool_id == "rate-change-decomposition" and c == params.get("denominator")
+        if c in excluded and not component and (change or not tool.get("descriptive")):
             reasons.append(f"'{c}' is excluded in the scope")
-        if c in leakage and not tool.get("descriptive"):
+        if c in leakage and not component and (change or not tool.get("descriptive")):
             reasons.append(f"'{c}' looks like target leakage; add it to exclude or justify it")
         if cols[c]["type"] not in USABLE_TYPES and not tool.get("descriptive"):
             reasons.append(f"'{c}' is type '{cols[c]['type']}', not usable as a driver")
@@ -168,14 +251,14 @@ def check_step(tool_id: str, params: dict, scope: dict, profile: dict, leakage: 
             if str(params.get("time_effects", True)).lower() not in ("false", "0", "no", "off") \
                     and not scope.get("date_column"):
                 warnings.append("no date_column, so period-wide swings are not removed from the within estimate")
-    elif ent and tool_id != "correlation-matrix":
+    elif ent and tool_id != "correlation-matrix" and not change:
         warnings.append(f"panel data: this tool pools all {ent} rows and its CIs treat them as independent; "
                         "compare with within-between-correlation or within-between-regression")
 
     by = params.get("by")
     if "categorical_by" in tool.get("needs", []) and by in cols and cols[by]["type"] not in ("categorical", "binary"):
         reasons.append("target-by-group requires categorical groups; use target-by-numeric-bins for numeric features")
-    if by and by in cols:
+    if not change and by and by in cols:
         shown_levels = cols[by].get("levels", [])
         levels = [lv for lv in shown_levels if lv["count"] >= min_n]
         if "levels" not in cols[by]:
@@ -224,3 +307,8 @@ def plan_steps(scope: dict) -> list[dict]:
             steps.append({"step_id": f"{h['id']}.S{i}", "hypothesis": h["id"], "tool": step["tool"],
                           "params": step.get("params", {}), "purpose": step.get("purpose", "")})
     return steps
+
+
+def change_steps(scope: dict) -> list[dict]:
+    return [step for step in plan_steps(scope)
+            if step["tool"] in ("rate-change-decomposition", "count-change-contribution")]
