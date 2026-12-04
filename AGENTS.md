@@ -27,4 +27,5 @@ Use `.venv/Scripts/python.exe` on Windows or `python` on Linux with
 
 Reporting: preserve report.html and report.md as the analytical checkpoint. The analyst then
 drafts the executive storyline using executive-report/SKILL.md; the existing reviewer checks
-its evidence and renders executive_report.html. Finalize and deliver all three files.
+its evidence and renders executive_report.html. finalize_run.py then writes traceability.html, a
+read-only map of the run (see traceability-report/SKILL.md). Deliver all four files.

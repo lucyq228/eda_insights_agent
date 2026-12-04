@@ -47,7 +47,7 @@ def main() -> None:
         out["targeted_followups"] = review["rerun_requests"]
         out["next"] = {"milestone": "review", "route": "Analyst runs each follow-up with run_tool.py, then reviewer rechecks"}
     if nxt is None:
-        out["next"] = {"milestone": "done", "route": "Analyst: finalize_run.py, then deliver executive_report.html AND report.html (plus report.md)"}
+        out["next"] = {"milestone": "done", "route": "Analyst: finalize_run.py (also writes traceability.html), then deliver executive_report.html, report.html, report.md and traceability.html"}
     emit_json(out)
 
 

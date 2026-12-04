@@ -7,6 +7,7 @@ import json
 import sys
 import time
 import traceback
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -163,8 +164,10 @@ def execute(run_dir: Path, tool_id: str, params: dict, label: str, actor: str, s
                 "view": params.get("view"), "unit_of_analysis": scope["unit_of_analysis"],
                 "requested_tool": requested_tool,
                 "analysis_mode": scope.get("mode", "confirmatory")}
+    invocation_id = uuid.uuid4().hex[:12]
+    run_meta["invocation_id"] = invocation_id
     events.emit(run_dir, "tool start", actor, f"{label} {tool_id}",
-                {"label": label, "tool": tool_id, "n_rows": len(df)})
+                {"label": label, "tool": tool_id, "n_rows": len(df), "invocation_id": invocation_id})
     started = time.perf_counter()
     try:
         out = registry.function(tool_id)(ctx, params)
@@ -193,7 +196,8 @@ def execute(run_dir: Path, tool_id: str, params: dict, label: str, actor: str, s
     events.emit(run_dir, "tool complete", actor,
                 f"{label} {tool_id} ({elapsed}s): {record.get('summary') or record.get('error')}",
                 {"label": label, "tool": tool_id, "runtime_seconds": elapsed, "n_rows": len(df),
-                 "ok": not bool(record.get("error"))})
+                 "ok": not bool(record.get("error")), "invocation_id": invocation_id,
+                 "result_sha256": sha(run_dir / "results" / f"{label}.json")})
     return record
 
 

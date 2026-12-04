@@ -44,8 +44,8 @@ Send the draft and its referenced results to the existing reviewer. The reviewer
 Then run build_executive_report.py --file <draft>. It validates the numerical evidence, renders
 executive_report.html and saves its input hashes. Inspect the output visually in the local browser
 at desktop and narrow width; fix chart labels, overlap and confusing tables before finalization.
-The existing finalize_run.py now requires both current reports. Deliver executive_report.html,
-report.html AND report.md. The executive report links to the original analytical reference.
+The existing finalize_run.py now requires both current reports and then writes traceability.html.
+Deliver executive_report.html, report.html, report.md AND traceability.html. The executive report links to the original analytical reference.
 
 If new analysis changes the evidence, use the existing review/checkpoint rebuild flow first;
 then redraft/recheck the executive story. A stale executive report cannot finalize the run.

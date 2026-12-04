@@ -97,3 +97,12 @@ Reviewer saves the original analytical report → analyst drafts the executive s
 reviewer checks and renders it → coordinator finalizes both reports. This is a presentation
 pass within the existing three roles. `executive_report.json` tracks checkpoint/evidence
 hashes; changed inputs require rebuilding. See [executive reporting](executive-reporting.md).
+
+## Traceability
+
+After finalization, insight_core/trace.py builds traceability.html from run.json, events.jsonl,
+milestone artifacts and results/. It is a delivery view, not a milestone, so it never gates or
+invalidates the run; a build error is logged and finalization still succeeds. Tool events carry an
+invocation_id and result_sha256, and run.json records code_commit, so calls pair exactly, overwritten
+outputs are detected, and code links are pinned. Older runs fall back to labelled reconstruction.
+Change-tool tables are re-derived with the same checks as the executive report (executive.change_table).

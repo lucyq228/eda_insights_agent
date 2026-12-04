@@ -26,6 +26,8 @@ a3-review-insights. These remain three roles, not four.
 9. Analyst drafts the executive storyline using executive-report/SKILL.md. Reviewer verifies
    it and renders executive_report.html from saved evidence. Finalize and deliver both reports
    (executive HTML, original HTML and Markdown). Keep the original checkpoint unchanged.
+10. finalize_run.py also writes traceability.html (no extra agent; see traceability-report/SKILL.md).
+   Deliver it with the reports and name any failed checks or material observations it shows.
 
 Continuation: answer clarifications from existing evidence. Continue in-scope calculations within
 budget and invalidate/rebuild review/report as usual. For a new objective, dataset, population or

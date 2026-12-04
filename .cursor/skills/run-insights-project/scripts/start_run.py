@@ -1,5 +1,6 @@
 """Start a run on a dataset: record the file, its fingerprint, and the user's request."""
 
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +11,15 @@ from insight_core import events  # noqa: E402
 from insight_core.paths import ROOT, new_run_dir  # noqa: E402
 from insight_core.runner import base_parser, configure_stdout, emit_json  # noqa: E402
 from insight_core.state import sha, write_artifact  # noqa: E402
+
+
+def code_commit() -> str | None:
+    """Record the code version used by this run so later audits can pin it."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or None
+    except Exception:
+        return None
 
 
 def main() -> None:
@@ -29,7 +39,8 @@ def main() -> None:
     run_dir = new_run_dir(args.name or data.stem)
     write_artifact(run_dir, "run.json", {"run_id": run_dir.name, "data_path": str(data), "data_sha256": sha(data),
                                          "data_bytes": data.stat().st_size, "request": args.request,
-                                         "started_at": datetime.now().isoformat(timespec="seconds")})
+                                         "started_at": datetime.now().isoformat(timespec="seconds"),
+                                         "code_commit": code_commit()})
     events.emit(run_dir, "run start", args.actor, f"data={data.name}; request={args.request[:200]}")
     emit_json({"run_id": run_dir.name, "data": data.name, "next": "run profile_data.py, then delegate scope + feasibility"})
 

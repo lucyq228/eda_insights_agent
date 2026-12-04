@@ -70,3 +70,12 @@ Each completed run delivers `executive_report.html` plus the original `report.ht
 reviewer checks it and renders charts, complete comparison tables and a closing recap.
 The original hypotheses, tool evidence and review remain available unchanged. No fourth
 agent is added. See [reporting workflow and draft schema](docs/executive-reporting.md).
+
+## Traceability map
+
+`finalize_run.py` also writes `traceability.html`: one offline page that maps every recorded step,
+tool call, saved result, review verdict and insight, shows the calculation behind each cited
+finding, re-checks saved arithmetic and hashes, and lists efficiency and failure points. It reads
+saved artifacts only; no agent, rerun or model call. Rebuild it for any run with
+`.cursor/skills/traceability-report/scripts/build_traceability.py --run <id>`.
+See [the skill](.cursor/skills/traceability-report/SKILL.md).
